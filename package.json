@@ -1,0 +1,49 @@
+{
+  "name": "@mapconductor/vue-for-openlayers",
+  "version": "0.6.0",
+  "description": "openlayers provider for MapConductor Vue SDK",
+  "main": "./dist/index.js",
+  "module": "./dist/index.mjs",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.mjs",
+      "require": "./dist/index.js"
+    },
+    "./style.css": "./dist/style.css"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsup src/index.ts --format cjs,esm --dts --external vue && npm run postbuild",
+    "postbuild": "node -e \"const fs=require('fs');const olCss=fs.readFileSync(require.resolve('ol/ol.css'),'utf8');const css=olCss+'\\n.ol-map{position:relative;width:100%;height:100%}\\n';fs.writeFileSync('./dist/style.css',css);\"",
+    "dev": "tsup src/index.ts --format cjs,esm --external vue --external ol --watch",
+    "clean": "rm -rf dist"
+  },
+  "keywords": [
+    "maps",
+    "openlayers",
+    "vue",
+    "typescript"
+  ],
+  "author": "MapConductor",
+  "license": "Apache-2.0",
+  "peerDependencies": {
+    "@mapconductor/js-sdk-core": "^0.5.0",
+    "ol": "^10.11.0",
+    "vue": "^3.5.0"
+  },
+  "dependencies": {
+    "@mapconductor/js-sdk-core": "^0.5.0",
+    "@mapconductor/js-sdk-vue": "^0.6.0",
+    "@mapconductor/js-for-openlayers": "^0.6.0"
+  },
+  "devDependencies": {
+    "ol": "^10.11.0",
+    "tsup": "^9.0.0",
+    "typescript": "^5.9.3",
+    "vue": "^3.5.47"
+  }
+}
