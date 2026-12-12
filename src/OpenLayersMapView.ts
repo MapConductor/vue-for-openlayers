@@ -47,6 +47,8 @@ import {
   type OverlayCollector,
   mapViewStateInternal,
   markerIconExtentPx,
+  type GeoPointInterface,
+  type Offset,
 } from '@mapconductor/js-sdk-core';
 import {
   OpenLayersProvider,
@@ -55,6 +57,29 @@ import {
   type OpenLayersMapViewStateInterface,
 } from '@mapconductor/js-for-openlayers';
 import type { MapOptions } from 'ol/Map';
+
+
+/**
+ * Screen position of `position`, or null before OpenLayers has drawn its first
+ * frame. Until then `map.getPixelFromCoordinate()` returns null and the
+ * holder's `toScreenOffset` reads index 0 of it and throws. React's view makes
+ * the same call but re-renders less often at start-up, so it hits this 0-1
+ * times per load; this view re-renders its camera overlays on every tick and
+ * hit it on every load. Overlays without a position skip that frame (as the
+ * MapKit view does for its null projections); the view redraws them on the
+ * first rendered frame. The holder itself is left as it is: it is shared with
+ * react-for-openlayers (VUE_PORT.md, known issues).
+ */
+function screenOffsetOrNull(
+  holder: { toScreenOffset(position: GeoPointInterface): Offset },
+  position: GeoPointInterface,
+): Offset | null {
+  try {
+    return holder.toScreenOffset(position);
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Props of `<OpenLayersMapView>`. Same names and meaning as react-for-openlayers's
@@ -147,9 +172,10 @@ const OpenLayersTiltMarkerCanvas = defineComponent({
           .filter((marker) => marker.getAnimation() == null)
           .map((marker) => {
             const bitmapIcon = (marker.icon ?? createDefaultIcon()).toBitmapIcon();
-            const screen = holder.toScreenOffset(marker.position);
-            return { bitmapIcon, x: screen.x, y: screen.y, zIndex: marker.zIndex ?? 0 };
+            const screen = screenOffsetOrNull(holder, marker.position);
+            return screen && { bitmapIcon, x: screen.x, y: screen.y, zIndex: marker.zIndex ?? 0 };
           })
+          .filter((item): item is NonNullable<typeof item> => item != null)
           // A larger zIndex paints last (in front), as on the native markers; on a
           // tie, nearer markers (lower on screen) paint last so they overlap those
           // behind them, matching the tilted perspective, and on the same screen
@@ -321,6 +347,9 @@ export const OpenLayersMapView = defineComponent({
         });
         controller.value = ctrl;
         context.controller = ctrl;
+        // Overlays skipped before the first frame (see screenOffsetOrNull) are
+        // drawn once it lands.
+        ctrl.holder.map.once('rendercomplete', () => { cameraTick.value++; });
 
         ctrl.setCameraMoveStartListener((camera: MapCameraPosition) => {
           visualTilt.value = camera.tilt;
@@ -451,7 +480,7 @@ export const OpenLayersMapView = defineComponent({
               ? h('div', { style: { position: 'absolute', inset: 0, zIndex: 650, pointerEvents: 'none' } }, [
                   h(MarkerAnimationLayer, {
                     entries: animationEntries.value,
-                    resolveScreenOffset: (entry) => ctrl.holder.toScreenOffset(entry.state.position),
+                    resolveScreenOffset: (entry) => screenOffsetOrNull(ctrl.holder, entry.state.position),
                   }),
                 ])
               : null,
@@ -461,11 +490,13 @@ export const OpenLayersMapView = defineComponent({
                   { style: { position: 'absolute', inset: 0, zIndex: 750, pointerEvents: 'none', overflow: 'hidden' } },
                   bubbleEntries.value.map((entry) => {
                     const icon = entry.icon;
+                    const positionOffset = screenOffsetOrNull(ctrl.holder, entry.positionProvider());
+                    if (!positionOffset) return null;
                     return h(
                       InfoBubbleOverlay,
                       {
                         key: entry.id,
-                        positionOffset: ctrl.holder.toScreenOffset(entry.positionProvider()),
+                        positionOffset,
                         iconSize: markerIconExtentPx(icon),
                         iconOffset: icon ? icon.anchor : { x: 0.5, y: 0.5 },
                         infoAnchorOffset: icon ? icon.infoAnchor : { x: 0.5, y: 0.5 },
