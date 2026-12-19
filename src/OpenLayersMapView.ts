@@ -44,9 +44,9 @@ import {
   type GeoRectBounds,
   type MapCameraPosition,
   type MarkerAnimationOverlayEntry,
-  type OverlayCollector,
   mapViewStateInternal,
   markerIconExtentPx,
+  MapViewBinder,
 } from '@mapconductor/js-sdk-core';
 import {
   OpenLayersProvider,
@@ -55,8 +55,6 @@ import {
   type OpenLayersMapViewStateInterface,
 } from '@mapconductor/js-for-openlayers';
 import type { MapOptions } from 'ol/Map';
-
-
 
 /**
  * Props of `<OpenLayersMapView>`. Same names and meaning as react-for-openlayers's
@@ -362,45 +360,20 @@ export const OpenLayersMapView = defineComponent({
           props.onMapLoaded?.(state);
         });
 
-        const registry = scope.buildRegistry();
-        for (const overlay of registry.getAll()) {
-          bridgeUnsubs.push(overlay.subscribe((data) => {
-            overlay.render(data, ctrl).catch(console.error);
-          }));
-        }
+        // The wiring every provider view shares (js-sdk-core MapViewBinder,
+        // android-sdk-core's MapViewBinder): overlay rendering, in-place updates, marker animations.
+        const binder = new MapViewBinder(scope);
+        binder.bindOverlays(ctrl, { onMarkerUpdated: () => cameraTick.value++ });
+        bridgeUnsubs.push(() => binder.unbindOverlays());
 
         bridgeUnsubs.push(scope.bubbleCollector.subscribe((entries) => {
           bubbleEntries.value = Array.from(entries.values());
         }));
 
-        ctrl.setMarkerAnimationOverlayHost(scope.markerAnimationStore.start);
-        bridgeUnsubs.push(() => ctrl.setMarkerAnimationOverlayHost(null));
         bridgeUnsubs.push(scope.markerAnimationStore.subscribe((entries) => {
           animationEntries.value = entries;
         }));
 
-        const capable = ctrl as unknown as Record<string, (state: never) => unknown>;
-        const setupUpdateHandler = <S extends { id: string }>(
-          collector: OverlayCollector<S>,
-          hasMethod: string,
-          updateMethod: string,
-          onUpdated?: () => void,
-        ) => {
-          collector.setUpdateHandler((nextState) => {
-            if ((capable[hasMethod] as (value: S) => boolean)?.(nextState)) {
-              void (capable[updateMethod] as (value: S) => Promise<void>)?.(nextState);
-              onUpdated?.();
-            }
-          });
-          bridgeUnsubs.push(() => collector.setUpdateHandler(null));
-        };
-
-        setupUpdateHandler(scope.markerCollector, 'hasMarker', 'updateMarker', () => { cameraTick.value++; });
-        setupUpdateHandler(scope.circleCollector, 'hasCircle', 'updateCircle');
-        setupUpdateHandler(scope.polylineCollector, 'hasPolyline', 'updatePolyline');
-        setupUpdateHandler(scope.polygonCollector, 'hasPolygon', 'updatePolygon');
-        setupUpdateHandler(scope.groundImageCollector, 'hasGroundImage', 'updateGroundImage');
-        setupUpdateHandler(scope.rasterLayerCollector, 'hasRasterLayer', 'updateRasterLayer');
         context.isReady = true;
       }).catch((reason: unknown) => {
         if (destroyed) return;
